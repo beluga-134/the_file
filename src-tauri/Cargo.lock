@@ -3492,6 +3492,8 @@ dependencies = [
 name = "the_file"
 version = "0.2.0"
 dependencies = [
+ "base64 0.22.1",
+ "png 0.18.1",
  "serde",
  "serde_json",
  "tauri",
@@ -3499,6 +3501,7 @@ dependencies = [
  "tauri-plugin-single-instance",
  "tokio",
  "windows",
+ "windows-core 0.61.2",
 ]
 
 [[package]]

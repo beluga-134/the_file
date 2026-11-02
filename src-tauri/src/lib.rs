@@ -9,7 +9,9 @@
 //! （书签面板数据源）。路径定位规则：从 exe（打包形态，位于仓库根）或
 //! crate manifest（dev 形态，src-tauri/target/…）逐级上溯找 config/bookmarks.json。
 
+mod dragdrop;
 mod fileops;
+mod icons;
 
 use std::path::PathBuf;
 
@@ -162,6 +164,7 @@ pub fn run() {
             fileops::file_rename,
             fileops::dir_create,
             fileops::path_exists,
+            dragdrop::drag_out,
         ])
         .run(tauri::generate_context!())
         .expect("error while running the_file");

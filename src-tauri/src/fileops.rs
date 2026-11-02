@@ -37,6 +37,10 @@ pub struct DirEntryX {
 pub struct DirListing {
     pub path: String,
     pub entries: Vec<DirEntryX>,
+    /// 扩展名（小写）→ 系统类型图标 PNG data URL（icons.rs；无图标的扩展名不出现，
+    /// 前端回落 XP 手绘；非 Windows 平台恒为空表）
+    #[serde(default)]
+    pub icons: std::collections::HashMap<String, String>,
 }
 
 /// file_paste / file_delete 共用的结果报告（前端据此拼 toast 文案）
@@ -54,7 +58,8 @@ pub struct OpReport {
 
 /// 路径规范化：'/'→'\'，去尾部斜杠（盘根 "E:\" 保留；裸盘符 "E:" 补成 "E:\"）。
 /// 前端传入的可能是书签里的 "E:/" 写法，先统一再交给 fs。
-fn norm_win(p: &str) -> String {
+/// dragdrop.rs / icons.rs 也用（pub(crate)）。
+pub(crate) fn norm_win(p: &str) -> String {
     let mut s = p.trim().replace('/', "\\");
     if s.len() == 2 && s.ends_with(':') {
         s.push('\\');
@@ -88,9 +93,8 @@ fn check_name(name: &str) -> Result<String, String> {
     Ok(n.to_string())
 }
 
-/// UTF-16 结尾补 \0（Win32 宽字符 API 用；非 Windows 构建下无消费者，免 dead_code 警告）
-#[cfg_attr(not(target_os = "windows"), allow(dead_code))]
-fn to_wide(s: &str) -> Vec<u16> {
+/// UTF-16 结尾补 \0（Win32 宽字符 API 用；dragdrop.rs / icons.rs 共用）
+pub(crate) fn to_wide(s: &str) -> Vec<u16> {
     s.encode_utf16().chain(std::iter::once(0)).collect()
 }
 
@@ -216,7 +220,16 @@ fn dir_list_impl(raw: &str) -> Result<DirListing, String> {
         (false, true) => std::cmp::Ordering::Greater,
         _ => a.name.to_lowercase().cmp(&b.name.to_lowercase()),
     });
-    Ok(DirListing { path, entries })
+    // 系统类型图标（按扩展名去重后批量查缓存/注册表）
+    let mut exts: Vec<String> = entries
+        .iter()
+        .filter(|e| !e.is_dir && !e.ext.is_empty())
+        .map(|e| e.ext.clone())
+        .collect();
+    exts.sort_unstable();
+    exts.dedup();
+    let icons = crate::icons::icons_for_exts(&exts);
+    Ok(DirListing { path, entries, icons })
 }
 
 /// 粘贴实现：copy=逐项复制；cut=先 rename（同盘瞬时），失败（跨盘）回退复制+删除。

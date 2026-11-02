@@ -31,6 +31,12 @@ config\bookmarks.json # 常驻书签数据源，应用内增删改即时写回�
 - 自绘文件列表：单击/Ctrl/Shift 多选、双击打开、**F2 行内重命名**、
   Delete/Shift+Delete 删除（回收站/永久）、Ctrl+C/X/V 剪贴板、Ctrl+A、
   右键菜单（打开方式…/粘贴/新建文件夹）、表头三列排序、自然排序（file2 < file10）
+- **拖出文件到其他窗口**（拖到窗口边缘自动启动原生 OLE 拖拽，dragdrop.rs）：
+  与资源管理器同款体验——拖进另一 Explorer 窗口复制/移动、拖进程序发送框；
+  Shift/Ctrl 修饰键强制移动/复制，Esc 取消，移动后源列表自动刷新；
+  窗口内拖动不受影响（HTML5 DnD 出不了 WebView，故走 DoDragDrop 原生路径）
+- **文件类型图标按系统注册表显示**（icons.rs）：SHGetFileInfoW 类型图标 →
+  PNG data URL 随目录列表下发，按扩展名缓存；无注册类型的扩展名回落 XP 手绘分类图标
 - 上次目录记忆（localStorage）；自绘 XP 风标题栏 + 八向窗口拉伸
 - **XP Luna 风自绘图标**（`src/xpicons.ts`，32 viewBox 渐变+高光）：金黄光滑文件夹、
   蓝窗可执行、3D 硬盘/软盘/光盘、绿色导航圆箭头等；按扩展名映射，手绘原创避免捆绑微软版权资源
@@ -42,6 +48,8 @@ config\bookmarks.json # 常驻书签数据源，应用内增删改即时写回�
 | 壳 | Tauri 2.11.5 + WebView2，`decorations:false` 自绘标题栏 |
 | 文件列表 | `src/fileview.ts` 自绘（类比 xterm.js 之于终端），零原生控件、零嵌入 |
 | 文件操作 | `src-tauri/src/fileops.rs`：ShellExecuteW / SHOpenWithDialog / SHFileOperationW（回收站）等 |
+| 拖出 | `src-tauri/src/dragdrop.rs`：OLE DoDragDrop（ShellItemArray→IDataObject + 自写 IDropSource） |
+| 类型图标 | `src-tauri/src/icons.rs`：SHGetFileInfoW 注册类型图标 → PNG data URL，按扩展名缓存 |
 | 书签 | `src-tauri/src/lib.rs` read_bookmarks：从 exe 逐级上溯定位 `config/bookmarks.json` |
 
 ## 开发与构建（Windows 侧）

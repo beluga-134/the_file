@@ -1067,6 +1067,16 @@ input.nav-path:focus {
   flex: none;
 }
 
+/* 系统类型图标（icons.rs 下发的 PNG data URL）：统一压回行图标尺寸
+ *（系统小图标 100% DPI 是 16px、125% 是 20px，都归一到 18px） */
+.fr-icon .fr-ic-sys {
+  display: block;
+  width: 18px;
+  height: 18px;
+  object-fit: contain;
+  user-select: none;
+}
+
 .file-row:not(.file-up) .fr-icon {
   color: #4a7ba6; /* 文件图标蓝灰 */
 }

@@ -65,6 +65,8 @@ let toastTimer: number | null = null;
 
 let curPath = "";
 let entries: DirEntryX[] = [];
+/** 本目录的扩展名→系统类型图标（data URL；无图标的扩展名不出现） */
+let listingIcons: Record<string, string> = {};
 let backStack: string[] = [];
 let forwardStack: string[] = [];
 let sortKey: SortKey = "name";
@@ -73,6 +75,14 @@ const selected = new Set<string>();    // 选中项的 name（排序/重绘后�
 let anchor: string | null = null;      // Shift 范围选择锚点
 let clipboard: FvClipboard | null = null;
 let navSeq = 0;                        // 导航竞态防护（慢目录后到的结果丢弃）
+
+// ---- 拖出到其他窗口（原生 OLE 拖出，配合 dragdrop.rs）----
+/** 按下未释放的拖动意图（行 + 起点坐标）；null = 未按在行上/已释放 */
+let dragArm: { id: number; x: number; y: number; row: string } | null = null;
+/** DoDragDrop 模态循环进行中（屏蔽指针逻辑，防重入） */
+let nativeDragOut = false;
+/** 拖拽结束后短暂吞 click/dblclick，防尾随事件误改选择 */
+let suppressClickUntil = 0;
 
 // ============================ 导出 API（main.ts 消费） ============================
 
@@ -170,6 +180,7 @@ function bindListEvents(): void {
 
   // 单击选中（Ctrl 加选/减选，Shift 范围，空白处清除）
   body.addEventListener("click", (ev) => {
+    if (Date.now() < suppressClickUntil) return; // 拖拽刚结束，吞掉尾随 click
     const row = (ev.target as Element).closest<HTMLElement>(".file-row");
     if (!row || !row.dataset.name) {
       if (!ev.ctrlKey && !ev.shiftKey) {
@@ -196,6 +207,7 @@ function bindListEvents(): void {
 
   // 双击：目录→进入；文件→默认程序打开；".."→上一级
   body.addEventListener("dblclick", (ev) => {
+    if (Date.now() < suppressClickUntil) return;
     const row = (ev.target as Element).closest<HTMLElement>(".file-row");
     if (!row) return;
     if (row.dataset.up) {
@@ -227,6 +239,46 @@ function bindListEvents(): void {
       openBlankMenu(ev.clientX, ev.clientY);
     }
     root?.focus({ preventScroll: true });
+  });
+
+  // ---- 拖出：按住行拖到客户区边缘/之外 → 启动原生 OLE 拖拽 ----
+  // HTML5 DnD 出不了 WebView 进程边界，只能 Rust 侧 DoDragDrop（dragdrop.rs）；
+  // 此时鼠标左键仍按着，正好符合 OLE 拖拽的启动条件。窗口内部拖动不经过这里。
+  body.addEventListener("pointerdown", (ev) => {
+    if (ev.button !== 0 || nativeDragOut) return;
+    if ((ev.target as Element).closest("input")) {
+      dragArm = null; // 重命名输入框里拖选文本，不是拖文件
+      return;
+    }
+    const row = (ev.target as Element).closest<HTMLElement>(".file-row");
+    dragArm = row?.dataset.name
+      ? { id: ev.pointerId, x: ev.clientX, y: ev.clientY, row: row.dataset.name }
+      : null;
+  });
+  window.addEventListener("pointermove", (ev) => {
+    if (!dragArm || nativeDragOut || ev.pointerId !== dragArm.id) return;
+    const dx = ev.clientX - dragArm.x;
+    const dy = ev.clientY - dragArm.y;
+    if (dx * dx + dy * dy < 25) return; // 5px 阈值：普通点击不受扰
+    // 拖未选中的行 = 只拖这一行（资源管理器同款取向）
+    if (!selected.has(dragArm.row)) {
+      selected.clear();
+      selected.add(dragArm.row);
+      anchor = dragArm.row;
+      applySelection();
+    }
+    // 超过阈值立即启动原生拖拽（Explorer 同款：光标马上变拖拽形态，
+    // 拖到哪个窗口松手就落给谁）。此前"拖到窗口边缘才启动"的方案
+    // 在窗口内看不到任何反馈、快速甩动还会跳过触发带，已废弃。
+    const paths = selectedPaths();
+    dragArm = null;
+    if (paths.length > 0) void startNativeDragOut(paths);
+  });
+  window.addEventListener("pointerup", () => {
+    dragArm = null;
+  });
+  window.addEventListener("pointercancel", () => {
+    dragArm = null;
   });
 
   // 键盘快捷键（重命名输入框有自己的 keydown 并 stopPropagation）
@@ -323,6 +375,7 @@ async function navigate(rawPath: string, pushHistory = true): Promise<void> {
   }
   curPath = listing.path || path;
   entries = listing.entries;
+  listingIcons = listing.icons ?? {};
   selected.clear();
   anchor = null;
   sortEntries();
@@ -404,6 +457,16 @@ function iconFor(e: DirEntryX): XpIconName {
   return EXT_ICONS[e.ext] ?? "fileGeneric";
 }
 
+/** 行内图标 HTML：文件优先用系统类型图标（真区分度，与 Explorer 同源），
+ * 无注册类型的扩展名回落 XP 手绘分类图标；目录固定 XP 金黄文件夹 */
+function iconHtmlFor(e: DirEntryX): string {
+  if (!e.isDir) {
+    const url = listingIcons[e.ext];
+    if (url) return `<img class="fr-ic-sys" src="${url}" alt="" draggable="false">`;
+  }
+  return xpIcon(iconFor(e), 18);
+}
+
 function render(): void {
   if (!root || !body) return;
   const rows: string[] = [];
@@ -418,7 +481,7 @@ function render(): void {
     const cut = clipboard?.mode === "cut" && clipboard.paths.includes(join(curPath, e.name)) ? " cut" : "";
     const name = escapeHtml(e.name);
     rows.push(
-      `<div class="file-row${sel}${cut}" data-name="${name}"><span class="fr-cell fr-name"><span class="fr-icon">${xpIcon(iconFor(e), 18)}</span><span class="fr-text" title="${name}">${name}</span></span><span class="fr-cell fr-size">${fmtSize(e)}</span><span class="fr-cell fr-mtime">${fmtMtime(e.mtimeMs)}</span></div>`,
+      `<div class="file-row${sel}${cut}" data-name="${name}"><span class="fr-cell fr-name"><span class="fr-icon">${iconHtmlFor(e)}</span><span class="fr-text" title="${name}">${name}</span></span><span class="fr-cell fr-size">${fmtSize(e)}</span><span class="fr-cell fr-mtime">${fmtMtime(e.mtimeMs)}</span></div>`,
     );
   }
   body.innerHTML = rows.join("");
@@ -559,6 +622,23 @@ async function openSelected(): Promise<void> {
 async function openWith(e: DirEntryX): Promise<void> {
   await backend.openWithDialog(join(curPath, e.name)).catch((err) => toast(String(err)));
   root?.focus({ preventScroll: true }); // 模态对话框关闭后把键盘焦点收回列表
+}
+
+// ---- 拖出（原生 OLE，见 bindListEvents 的 pointer 逻辑）----
+
+/** 启动原生拖拽并等待落放（dragdrop.rs 的 drag_out）。模态阻塞直到落放/取消；
+ * move 时目标窗口已把文件移走，源目录刷新补缺；none/cancel 无事发生 */
+async function startNativeDragOut(paths: string[]): Promise<void> {
+  nativeDragOut = true;
+  suppressClickUntil = Date.now() + 150;
+  try {
+    const effect = await backend.dragOut(paths);
+    if (effect === "move") await navigate(curPath, false);
+  } catch (err) {
+    toast(`拖出失败：${String(err)}`);
+  } finally {
+    nativeDragOut = false;
+  }
 }
 
 function doCopy(): void {

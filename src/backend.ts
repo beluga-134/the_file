@@ -72,6 +72,13 @@ export const backend = {
   async pathExists(path: string): Promise<boolean> {
     return invoke<boolean>("path_exists", { path });
   },
+
+  /** 原生 OLE 拖出到其他窗口（dragdrop.rs）。模态阻塞到落放/取消才返回；
+   * effect: "copy" | "move" | "link" | "none"（move 后前端刷新列表） */
+  async dragOut(paths: string[]): Promise<string> {
+    const r = await invoke<DragOutReport>("drag_out", { paths });
+    return r.effect;
+  },
 };
 
 // ---- 文件视图（fileops.rs）的类型 ----
@@ -85,10 +92,17 @@ export interface DirEntryX {
   ext: string;
 }
 
-/** dir_list 返回的目录清单（path 为规范化后的 Windows 路径） */
+/** dir_list 返回的目录清单（path 为规范化后的 Windows 路径；
+ * icons = 扩展名→系统类型图标 PNG data URL，无图标的扩展名不出现） */
 export interface DirListing {
   path: string;
   entries: DirEntryX[];
+  icons: Record<string, string>;
+}
+
+/** drag_out 返回的拖拽结果（effect 由落放目标执行并回报） */
+export interface DragOutReport {
+  effect: string;
 }
 
 /** file_paste / file_delete 的结果报告 */

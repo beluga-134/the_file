@@ -29,4 +29,22 @@ windows = { version = "0.61", features = [
     "Win32_Foundation",
     "Win32_UI_WindowsAndMessaging",
     "Win32_UI_Shell",
+    # dragdrop.rs：pidl/ShellItemArray（SHParseDisplayName / SHCreateShellItemArrayFromIDLists）
+    "Win32_UI_Shell_Common",
+    # dragdrop.rs：OLE 拖出（DoDragDrop / IDropSource / OleInitialize）
+    "Win32_System_Com",
+    "Win32_System_Ole",
+    # IDropSource::QueryContinueDrag 的 MODIFIERKEYS_FLAGS / MK_LBUTTON
+    "Win32_System_SystemServices",
+    # icons.rs：HICON → 位图像素（GetDIBits / CreateCompatibleDC 等）
+    "Win32_Graphics_Gdi",
+    # SHGetFileInfoW 的 FILE_FLAGS_AND_ATTRIBUTES
+    "Win32_Storage_FileSystem",
 ] }
+# #[implement] 宏展开引用 ::windows_core 绝对路径，需直接依赖
+#（与 windows 0.61.3 内部同一版本 0.61.2，不会双版本）
+windows-core = "0.61"
+# icons.rs：HICON 像素 → PNG data URL。png 0.18 / base64 0.22 均已在
+# 依赖树（tauri 传递引入），零额外编译成本
+png = "0.18"
+base64 = "0.22"
