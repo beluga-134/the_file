@@ -31,10 +31,15 @@ config\bookmarks.json # 常驻书签数据源，应用内增删改即时写回�
 - 自绘文件列表：单击/Ctrl/Shift 多选、双击打开、**F2 行内重命名**、
   Delete/Shift+Delete 删除（回收站/永久）、Ctrl+C/X/V 剪贴板、Ctrl+A、
   右键菜单（打开方式…/粘贴/新建文件夹）、表头三列排序、自然排序（file2 < file10）
-- **拖出文件到其他窗口**（拖到窗口边缘自动启动原生 OLE 拖拽，dragdrop.rs）：
+- **拖出文件到其他窗口**（按住行拖动超过 5px 即启动原生 OLE 拖拽，dragdrop.rs）：
   与资源管理器同款体验——拖进另一 Explorer 窗口复制/移动、拖进程序发送框；
   Shift/Ctrl 修饰键强制移动/复制，Esc 取消，移动后源列表自动刷新；
   窗口内拖动不受影响（HTML5 DnD 出不了 WebView，故走 DoDragDrop 原生路径）
+- **拖入文件到本窗口**（`dragDropEnabled` 桥接，WebView2 转发 OS 拖放 → `onDragDropEvent`）：
+  从资源管理器/其他程序拖文件进来——落目录行 = 移入该文件夹（悬停时行高亮虚线框），
+  落其他位置 = 落当前目录；同盘/同 UNC 共享根默认移动、跨根默认复制（对齐 Explorer）；
+  重名避让、防拖进自身内部由 `file_paste` 统一处理；自家拖出中途拖回忽略；
+  修饰键强制移动/复制暂不支持（Tauri 事件不携带键态）
 - **文件类型图标按系统注册表显示**（icons.rs）：SHGetFileInfoW 类型图标 →
   PNG data URL 随目录列表下发，按扩展名缓存；无注册类型的扩展名回落 XP 手绘分类图标
 - 上次目录记忆（localStorage）；自绘 XP 风标题栏 + 八向窗口拉伸
@@ -49,6 +54,7 @@ config\bookmarks.json # 常驻书签数据源，应用内增删改即时写回�
 | 文件列表 | `src/fileview.ts` 自绘（类比 xterm.js 之于终端），零原生控件、零嵌入 |
 | 文件操作 | `src-tauri/src/fileops.rs`：ShellExecuteW / SHOpenWithDialog / SHFileOperationW（回收站）等 |
 | 拖出 | `src-tauri/src/dragdrop.rs`：OLE DoDragDrop（ShellItemArray→IDataObject + 自写 IDropSource） |
+| 拖入 | WebView2 OS 拖放桥接：`onDragDropEvent` → 目录行 hit-test → `file_paste`（同根移动/跨根复制） |
 | 类型图标 | `src-tauri/src/icons.rs`：SHGetFileInfoW 注册类型图标 → PNG data URL，按扩展名缓存 |
 | 书签 | `src-tauri/src/lib.rs` read_bookmarks：从 exe 逐级上溯定位 `config/bookmarks.json` |
 

@@ -8,11 +8,11 @@
 		"path": "E:\\qq_codex\\qq_codex"
 	},
 	{
-		"name": "E: 盘",
-		"path": "E:\\"
-	},
-	{
 		"name": "WSL home",
 		"path": "\\\\wsl.localhost\\Ubuntu\\home\\beluga"
+	},
+	{
+		"name": "ANA_1",
+		"path": "\\\\wsl.localhost\\Ubuntu\\home\\beluga\\PROJ\\YYQ\\JAMA\\ANA_1"
 	}
 ]

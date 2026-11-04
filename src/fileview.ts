@@ -16,7 +16,8 @@
  */
 import { xpIcon, type XpIconName } from "./xpicons";
 
-import { backend, type DirEntryX, type OpReport } from "./backend";
+import { backend, isTauri, type DirEntryX, type OpReport } from "./backend";
+import { getCurrentWebview } from "@tauri-apps/api/webview";
 
 // ============================ 类型与常量 ============================
 
@@ -84,6 +85,10 @@ let nativeDragOut = false;
 /** 拖拽结束后短暂吞 click/dblclick，防尾随事件误改选择 */
 let suppressClickUntil = 0;
 
+// ---- 拖入：外部文件拖进本窗口（Tauri dragDropEnabled 桥接，见 bindDropIn）----
+/** 拖入悬停高亮的目标目录行（null=无；render 重建后悬挂引用无害） */
+let dropHoverRow: HTMLElement | null = null;
+
 // ============================ 导出 API（main.ts 消费） ============================
 
 /** 导航到任意路径（书签点击用）；shell 命名空间位置（::{…}）不支持，toast 提示 */
@@ -120,6 +125,7 @@ export async function initFileview(): Promise<void> {
     }
   }
   buildDom();
+  void bindDropIn(); // 外部文件拖入（WebView2 转发 OS 拖放，见函数头注释）
   bindBookmarkHighlight();
   const argDir = await backend.startupDir().catch(() => null);
   if (argDir) {
@@ -641,6 +647,85 @@ async function startNativeDragOut(paths: string[]): Promise<void> {
   }
 }
 
+// ---- 拖入（外部文件拖进本窗口；与上面拖出共用 nativeDragOut 防自拖自放）----
+
+/**
+ * 绑定 Tauri 拖放事件。dragDropEnabled=true（tauri.conf.json）时 WebView2 把
+ * OS 级文件拖入转发成 onDragDropEvent（drop 带文件路径数组），HTML5
+ * dragover/drop 事件在该模式下被 WebView 吞掉——本应用内部不用 HTML5 DnD，无冲突。
+ *
+ * 语义对齐 Explorer：落目录行=移入该文件夹（over 阶段行高亮反馈），
+ * 落其他位置=落当前目录；同盘/同 UNC 共享根默认移动、跨根默认复制。
+ * 修饰键强制移动/复制暂不支持（事件不携带键态）。实际操作复用 file_paste：
+ * 重名避让、防拖进自身内部、同目录 cut 跳过都在 Rust 侧统一处理。
+ */
+async function bindDropIn(): Promise<void> {
+  if (!isTauri()) return; // 浏览器 dev 预览没有此事件
+  await getCurrentWebview().onDragDropEvent((ev) => {
+    const p = ev.payload;
+    if (p.type === "leave") {
+      clearDropHover();
+      return;
+    }
+    if (nativeDragOut) return; // 自家拖出（DoDragDrop 进行中）拖回，忽略
+    if (p.type === "enter" || p.type === "over") {
+      const row = dropTargetRowAt(p.position.x, p.position.y);
+      if (row !== dropHoverRow) {
+        clearDropHover();
+        if (row) {
+          row.classList.add("drop-target");
+          dropHoverRow = row;
+        }
+      }
+      return;
+    }
+    // drop
+    clearDropHover();
+    if (p.paths.length > 0) void handleDropIn(p.paths, p.position.x, p.position.y);
+  });
+}
+
+/** 清除拖入悬停高亮 */
+function clearDropHover(): void {
+  dropHoverRow?.classList.remove("drop-target");
+  dropHoverRow = null;
+}
+
+/**
+ * 落放命中判定：Tauri 事件坐标是物理像素 → 除 dpr 转 CSS 逻辑像素再命中。
+ * 只认目录行；文件行/空白/".."行/列表区以外都算“落当前目录”，返回 null。
+ */
+function dropTargetRowAt(physX: number, physY: number): HTMLElement | null {
+  const el = document.elementFromPoint(physX / window.devicePixelRatio, physY / window.devicePixelRatio);
+  const row = (el as Element | null)?.closest<HTMLElement>(".file-row[data-name]");
+  if (!row?.dataset.name) return null;
+  return entries.find((x) => x.name === row.dataset.name)?.isDir ? row : null;
+}
+
+/** 拖入落放执行：定目标目录 → Explorer 同款默认操作（同根移动/跨根复制）→ file_paste */
+async function handleDropIn(paths: string[], physX: number, physY: number): Promise<void> {
+  if (!curPath) return;
+  const row = dropTargetRowAt(physX, physY);
+  const destDir = row?.dataset.name ? join(curPath, row.dataset.name) : curPath;
+  const mode: "copy" | "cut" = paths.some((p) => !sameRoot(p, destDir)) ? "copy" : "cut";
+  const report = await backend
+    .filePaste(mode, paths, destDir)
+    .catch((err) => {
+      toast(`拖入失败：${String(err)}`);
+      return null;
+    });
+  if (report) {
+    const label = destDir === curPath ? "当前文件夹" : `「${row?.dataset.name}」`;
+    const done = mode === "copy" ? report.copied : report.moved;
+    const parts: string[] = [];
+    if (done > 0) parts.push(`已${mode === "copy" ? "复制" : "移动"} ${done} 项到${label}`);
+    if (report.skipped > 0) parts.push(`跳过 ${report.skipped} 项`);
+    if (report.errors.length > 0) parts.push(`失败 ${report.errors.length} 项：${report.errors[0]}`);
+    toast(parts.length > 0 ? parts.join("，") : "没有可拖入的项目（源与目标相同）");
+  }
+  await navigate(curPath, false);
+}
+
 function doCopy(): void {
   const paths = selectedPaths();
   if (paths.length === 0) return;
@@ -881,6 +966,21 @@ function normalizeAddress(input: string): string {
     return `\\\\wsl.localhost\\${WSL_DISTRO}${s.replace(/\//g, "\\")}`;
   }
   return normWin(s);
+}
+
+/** 拖放默认操作判定用："E:\\a"→"e:"；"\\\\srv\\share\\x"→"\\\\srv\\share"；认不出返回 null */
+function rootOf(p: string): string | null {
+  const s = normWin(p).toLowerCase();
+  const drive = /^([a-z]:)/.exec(s);
+  if (drive) return drive[1];
+  const unc = /^\\\\[^\\]+\\[^\\]+/.exec(s);
+  return unc ? unc[0] : null;
+}
+
+/** 同盘符/同 UNC 共享根（含同 WSL 发行版）→ true。Explorer：同根拖放默认移动，跨根复制 */
+function sameRoot(a: string, b: string): boolean {
+  const ra = rootOf(a);
+  return ra !== null && ra === rootOf(b);
 }
 
 function join(dir: string, name: string): string {

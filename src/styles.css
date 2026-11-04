@@ -1045,6 +1045,19 @@ input.nav-path:focus {
   opacity: 0.45; /* 剪切来源行半透明 */
 }
 
+.file-row.drop-target {
+  /* 拖入悬停的目标目录行：选中同款蓝底 + 虚线框示意“落进此文件夹” */
+  color: #ffffff;
+  background: var(--selection);
+  outline: 1px dashed var(--sel-secondary-text, #ffffff);
+  outline-offset: -1px;
+}
+
+.file-row.drop-target .fr-size,
+.file-row.drop-target .fr-mtime {
+  color: var(--sel-secondary-text);
+}
+
 .fr-name {
   display: flex;
   align-items: center;
