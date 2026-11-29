@@ -546,6 +546,7 @@ function openRowMenu(x: number, y: number): void {
   const items: MenuSpec[] = [
     { label: "打开", disabled: sel.length === 0, action: () => void openSelected() },
     { label: "打开方式…", disabled: one === null || one.isDir, action: () => { if (one) void openWith(one); } },
+    { label: "复制文件地址", disabled: sel.length === 0, action: () => void copyAddresses(selectedEntries()) },
     { label: "剪切", disabled: sel.length === 0, action: doCut },
     { label: "复制", disabled: sel.length === 0, action: doCopy },
     { label: "粘贴", disabled: clipboard === null, action: () => void doPaste() },
@@ -611,7 +612,7 @@ async function openByName(name: string): Promise<void> {
   await backend.shellOpen(join(curPath, e.name)).catch((err) => toast(`${e.name}：${String(err)}`));
 }
 
-/** 打开选中项：有目录则进第一个目录（资源管理器同款取向），否则逐个文件用默认程序打开 */
+/** 打开选中项：有目录则进第一个目录（资源管理器同款取向），否则逐个文件打开（open_with.json 规则 → 系统默认） */
 async function openSelected(): Promise<void> {
   const sel = selectedEntries();
   if (sel.length === 0) return;
@@ -628,6 +629,41 @@ async function openSelected(): Promise<void> {
 async function openWith(e: DirEntryX): Promise<void> {
   await backend.openWithDialog(join(curPath, e.name)).catch((err) => toast(String(err)));
   root?.focus({ preventScroll: true }); // 模态对话框关闭后把键盘焦点收回列表
+}
+
+/** 右键「复制文件地址」：选中项的 Windows 完整路径（E:\… 或 \\wsl.localhost\…）进系统剪贴板；多项时一行一个 */
+async function copyAddresses(list: DirEntryX[]): Promise<void> {
+  const text = list.map((e) => join(curPath, e.name)).join("\r\n");
+  if (!(await copyText(text))) {
+    toast("复制失败：剪贴板不可用");
+    return;
+  }
+  toast(list.length === 1 ? `已复制：${text}` : `已复制 ${list.length} 个地址`);
+  root?.focus({ preventScroll: true }); // 菜单按钮点完就没了，把键盘焦点收回列表
+}
+
+/** 文本进系统剪贴板：navigator.clipboard 优先，被拒时回落隐藏 textarea + execCommand */
+async function copyText(text: string): Promise<boolean> {
+  try {
+    await navigator.clipboard.writeText(text);
+    return true;
+  } catch {
+    // 往下走兜底
+  }
+  const ta = document.createElement("textarea");
+  ta.value = text;
+  ta.style.position = "fixed";
+  ta.style.opacity = "0";
+  document.body.append(ta);
+  ta.select();
+  let ok = false;
+  try {
+    ok = document.execCommand("copy");
+  } catch {
+    ok = false;
+  }
+  ta.remove();
+  return ok;
 }
 
 // ---- 拖出（原生 OLE，见 bindListEvents 的 pointer 逻辑）----

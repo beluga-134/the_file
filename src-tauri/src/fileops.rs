@@ -3,7 +3,8 @@
 //! 与 TE 完全无关：前端在 WebView 里自绘文件列表（"终端模式"打法，类比 xterm.js），
 //! Rust 只负责目录数据与文件操作：
 //!   dir_list        目录列表（目录优先 + 名称排序在 Rust 做）
-//!   shell_open      ShellExecuteW 默认打开（目录=资源管理器，文件=默认程序）
+//!   shell_open      打开：文件先查 config/open_with.json 规则（open_with.rs），命中用指定程序；
+//!                   否则 ShellExecuteW 系统默认（目录=资源管理器，文件=默认关联程序）
 //!   open_with_dialog SHOpenWithDialog 系统"打开方式"对话框（owner=宿主 hwnd）
 //!   file_paste      copy 模式逐个复制；cut 模式先 rename、跨盘失败回退 copy+delete；
 //!                   同名冲突自动改名 "xxx (2).ext" 循环找空位
@@ -358,27 +359,47 @@ pub fn path_exists(path: String) -> bool {
 #[cfg(target_os = "windows")]
 #[tauri::command]
 pub fn shell_open(path: String) -> Result<(), String> {
+    let p = norm_win(&path);
+    // 1) 文件先查 config/open_with.json（open_with.rs）：代码/文本文件 → 指定程序（如 lite-xl）
+    if let Some(launch) = crate::open_with::plan(&p)? {
+        return shell_execute(&launch.file, Some(&launch.params), launch.dir.as_deref()).map_err(
+            |code| {
+                // 2 = SE_ERR_FILE_NOT_FOUND：多半是规则里的 exe 路径写错了
+                let hint = if code == 2 { "；open_with.json 里这条规则的 exe 不存在" } else { "" };
+                format!("无法用 {} 打开 {p}（ShellExecute 返回 {code}{hint}）", launch.file)
+            },
+        );
+    }
+    // 2) 其余走系统默认："open"：目录 → 资源管理器；文件 → 默认关联程序
+    shell_execute(&p, None, None).map_err(|code| format!("无法打开 {p}（ShellExecute 返回 {code}）"))
+}
+
+/// ShellExecuteW "open"。file = 目标（目录 / 文件 / 程序），params = 参数串，dir = 工作目录；
+/// 返回值 ≤ 32 算失败（2 = 文件不存在，31 = 没有关联程序），原样带回给调用方拼报错。
+#[cfg(target_os = "windows")]
+fn shell_execute(file: &str, params: Option<&str>, dir: Option<&str>) -> Result<(), isize> {
     use windows::core::{w, PCWSTR};
     use windows::Win32::UI::Shell::ShellExecuteW;
     use windows::Win32::UI::WindowsAndMessaging::SW_SHOW;
 
-    let p = norm_win(&path);
-    let wide = to_wide(&p);
-    // "open"：目录 → 资源管理器；文件 → 默认关联程序；返回值 > 32 才算成功
+    let file_w = to_wide(file);
+    let params_w = params.map(to_wide);
+    let dir_w = dir.map(to_wide);
     let h = unsafe {
         ShellExecuteW(
             None,
             w!("open"),
-            PCWSTR(wide.as_ptr()),
-            PCWSTR::null(),
-            PCWSTR::null(),
+            PCWSTR(file_w.as_ptr()),
+            PCWSTR(params_w.as_ref().map_or(std::ptr::null(), |v| v.as_ptr())),
+            PCWSTR(dir_w.as_ref().map_or(std::ptr::null(), |v| v.as_ptr())),
             SW_SHOW,
         )
     };
     if h.0 as isize <= 32 {
-        return Err(format!("无法打开 {p}（ShellExecute 返回 {}）", h.0 as isize));
+        Err(h.0 as isize)
+    } else {
+        Ok(())
     }
-    Ok(())
 }
 
 #[cfg(target_os = "windows")]

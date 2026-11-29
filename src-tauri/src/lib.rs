@@ -7,11 +7,13 @@
 //!
 //! 宿主侧仅剩一个非 fileops 命令：read_bookmarks——读取 config/bookmarks.json
 //! （书签面板数据源）。路径定位规则：从 exe（打包形态，位于仓库根）或
-//! crate manifest（dev 形态，src-tauri/target/…）逐级上溯找 config/bookmarks.json。
+//! crate manifest（dev 形态，src-tauri/target/…）逐级上溯找 config/ 下的配置
+//! （bookmarks.json 书签、open_with.json 打开方式规则——后者见 open_with.rs）。
 
 mod dragdrop;
 mod fileops;
 mod icons;
+mod open_with;
 
 use std::path::PathBuf;
 
@@ -20,12 +22,13 @@ use tauri::{Emitter, Manager};
 /// 单实例转发事件：第二实例携带的目录路径（前端 listen 后同窗口打开 + 累计临时书签）
 const EXTERNAL_OPEN_EVENT: &str = "external-open";
 
-// ============================ 书签文件定位 ============================
+// ============================ config/ 文件定位 ============================
 
-/// 逐级上溯（最多 8 跳）找 config/bookmarks.json；exe 与 manifest 两个起点取先命中。
+/// 逐级上溯（最多 8 跳）找 config/<file>（bookmarks.json 书签、open_with.json 打开方式规则共用）；
+/// exe 与 manifest 两个起点取先命中。
 /// 部署形态：the_file.exe 与 config/ 同级，一跳即中；
 /// dev 形态：src-tauri/target/{release,debug} → src-tauri → 仓库根。
-fn bookmarks_path() -> Option<PathBuf> {
+pub(crate) fn config_path(file: &str) -> Option<PathBuf> {
     let mut starts: Vec<PathBuf> = Vec::new();
     if let Ok(exe) = std::env::current_exe() {
         if let Some(dir) = exe.parent() {
@@ -38,7 +41,7 @@ fn bookmarks_path() -> Option<PathBuf> {
         let mut cur = Some(start.as_path());
         let mut hops = 0;
         while let Some(dir) = cur {
-            let p = dir.join("config").join("bookmarks.json");
+            let p = dir.join("config").join(file);
             if p.is_file() {
                 return Some(p);
             }
@@ -50,6 +53,10 @@ fn bookmarks_path() -> Option<PathBuf> {
         }
     }
     None
+}
+
+fn bookmarks_path() -> Option<PathBuf> {
+    config_path("bookmarks.json")
 }
 
 // ============================ Tauri commands ============================

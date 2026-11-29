@@ -5,6 +5,7 @@ src-tauri/gen/
 *.log
 *.json.tmp
 the_file.exe
+the_file.old.exe
 te64-runtime.tar.zst
 .pi/
 verify-shot*.png

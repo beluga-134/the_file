@@ -38,7 +38,7 @@ export const backend = {
     return invoke<DirListing | null>("dir_list", { path });
   },
 
-  /** ShellExecuteW 默认打开（目录=资源管理器，文件=默认程序） */
+  /** 打开：文件先查 config/open_with.json 规则（命中 → 指定程序，如 lite-xl），否则系统默认（目录=资源管理器） */
   async shellOpen(path: string): Promise<void> {
     return invoke<void>("shell_open", { path });
   },

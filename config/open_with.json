@@ -1,0 +1,13 @@
+[
+	{
+		"name": "代码/文本文件 → lite-xl（没列出的扩展名走系统默认）",
+		"ext": [
+			".txt", ".log", ".md",
+			".py", ".r", ".sh", ".bash", ".lua",
+			".c", ".h", ".cpp", ".hpp", ".cs", ".go", ".rs", ".java", ".ts", ".tsx", ".jsx", ".sql", ".do", ".sas",
+			".json", ".jsonc", ".yaml", ".yml", ".toml", ".ini", ".cfg", ".conf", ".env",
+			"Makefile", "Dockerfile", ".gitignore", ".bashrc", ".profile"
+		],
+		"exe": "E:\\qq_codex\\the_code\\app\\lite-xl.exe"
+	}
+]

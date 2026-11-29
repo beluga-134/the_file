@@ -65,12 +65,23 @@ if ($TauriExit -ne 0) {
     exit $TauriExit
 }
 
-# 4) copy exe into test root
+# 4) copy exe into app root. A running the_file.exe locks itself against overwrite:
+#    rename the running copy to the_file.old.exe (a running image can be renamed, not deleted),
+#    drop the new exe in, and the next launch picks it up. the_file.old.exe can go once that instance exits.
 $BuiltExe = Join-Path $env:CARGO_TARGET_DIR 'release\the_file.exe'
 if (-not (Test-Path -LiteralPath $BuiltExe -PathType Leaf)) {
     throw "release exe not found: $BuiltExe"
 }
-Copy-Item -LiteralPath $BuiltExe -Destination (Join-Path $TestRoot 'the_file.exe') -Force
+$OutExe = Join-Path $TestRoot 'the_file.exe'
+$OldExe = Join-Path $TestRoot 'the_file.old.exe'
+Remove-Item -LiteralPath $OldExe -Force -ErrorAction SilentlyContinue   # leftover from an earlier swap whose instance has exited
+try {
+    Copy-Item -LiteralPath $BuiltExe -Destination $OutExe -Force
+} catch {
+    Rename-Item -LiteralPath $OutExe -NewName 'the_file.old.exe' -ErrorAction Stop
+    Copy-Item -LiteralPath $BuiltExe -Destination $OutExe -Force
+    Write-Host 'NOTE: the_file is running -> old exe kept as the_file.old.exe; restart the_file to get the new build'
+}
 $Out = Get-Item (Join-Path $TestRoot 'the_file.exe')
 Write-Host ("BUILD_OK {0} bytes ({1:N1} MB)" -f $Out.Length, ($Out.Length / 1MB))
 exit 0
